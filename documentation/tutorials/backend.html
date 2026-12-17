@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="id" data-theme="dark" data-radius="flat">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Backend: Queue, CRUD AI, dan RBAC — dokumentasi Codekop PHP MVC.">
+    <title>Backend: Queue, CRUD AI, dan RBAC · Dokumentasi Codekop PHP MVC</title>
+    <link rel="icon" href="../logo-codekop-white.png">
+    <link rel="stylesheet" href="../../assets/retro-term/retro-term.min.css">
+    <link rel="stylesheet" href="../docs.css?v=2">
+    <link rel="stylesheet" href="../vendor/codemirror/lib/codemirror.css">
+</head>
+<body>
+<header class="docs-shell docs-nav">
+    <a class="docs-brand" href="../index.html">
+        <img src="../logo-codekop-white.png" alt="Codekop MVC">
+        <span>Codekop PHP MVC</span>
+    </a>
+    <nav class="docs-nav-actions" aria-label="Navigasi dokumentasi">
+        <a class="rt-btn rt-btn-secondary" href="../index.html">Semua materi</a>
+            <a class="rt-btn rt-btn-secondary" href="framework.html">Framework, routing &amp; mulai cepat</a>
+            <a class="rt-btn rt-btn-secondary" href="production.html">Production, security, testing</a>
+            <a class="rt-btn rt-btn-secondary" href="benchmark.html">Benchmark: PHP-FPM, FrankenPHP, Swoole, JIT</a>
+    </nav>
+</header>
+<main class="docs-shell docs-main">
+    <article class="docs-content">
+<h1 id="backend-queue-crud-ai-dan-rbac">Backend: Queue, CRUD AI, dan RBAC</h1>
+<p>Dokumen ini berisi pengembangan backend dari awal sampai verifikasi: queue seperti Laravel, workflow membuat CRUD dengan AI, dan blueprint RBAC.</p>
+<h2 id="queue-backend">Queue backend</h2>
+<p>Queue memakai job class di <code>app/Jobs</code> dan worker CLI di <code>system/console.php</code>. API dibuat sederhana seperti Laravel tanpa dependency queue eksternal.</p>
+<h3 id="membuat-job">Membuat job</h3>
+<p>Buat <code>app/Jobs/SendReportJob.php</code>:</p>
+<pre><code>&lt;?php
+declare(strict_types=1);
+
+namespace App\Jobs;
+
+use System\Queue\Job;
+
+final class SendReportJob extends Job
+{
+    public int $tries = 5;
+    public int|array $backoff = [10, 30, 60];
+
+    public function __construct(public readonly int $reportId)
+    {
+    }
+
+    public function handle(): void
+    {
+        // Proses report berdasarkan $this-&gt;reportId.
+    }
+}</code></pre>
+<p>Job harus berada di namespace <code>App\Jobs</code>, serializable, dan memiliki <code>handle(): void</code>. Jangan memasukkan password, token, closure, atau data sensitif ke property job.</p>
+<h3 id="dispatch-dan-worker">Dispatch dan worker</h3>
+<p>Dispatch dari controller atau service:</p>
+<pre><code>use App\Jobs\SendReportJob;
+use System\Queue\Queue;
+
+$id = Queue::dispatch(new SendReportJob($reportId));
+Queue::dispatch(new SendReportJob($reportId), &#x27;reports&#x27;, 30);</code></pre>
+<p>Parameter ketiga adalah delay dalam detik. Queue default menggunakan file driver di <code>storage/queue</code>.</p>
+<pre><code>php system/console.php queue:work
+php system/console.php queue:work --queue=reports
+php system/console.php queue:work --once
+php system/console.php queue:work --sleep=5 --max-jobs=100</code></pre>
+<p>Worker dijalankan dari CLI atau service manager, bukan endpoint HTTP.</p>
+<h3 id="retry-dan-failed-job">Retry dan failed job</h3>
+<p><code>tries</code> menentukan jumlah percobaan. <code>backoff</code> menentukan jeda retry:</p>
+<pre><code>public int $tries = 3;
+public int|array $backoff = [10, 30, 60];
+
+public function failed(Throwable $exception): void
+{
+    // Catat notifikasi atau audit failure.
+}</code></pre>
+<p>File job gagal berada di <code>storage/queue/failed</code>. Database driver menyimpan failed job di tabel <code>failed_jobs</code>.</p>
+<h3 id="driver-database">Driver database</h3>
+<p>Untuk multi-worker atau beberapa server, gunakan driver database:</p>
+<pre><code>&#x27;queue&#x27; =&gt; [
+    &#x27;driver&#x27; =&gt; &#x27;database&#x27;,
+    &#x27;default&#x27; =&gt; &#x27;default&#x27;,
+    &#x27;retry_after&#x27; =&gt; 90,
+    &#x27;database&#x27; =&gt; [
+        &#x27;table&#x27; =&gt; &#x27;jobs&#x27;,
+        &#x27;failed_table&#x27; =&gt; &#x27;failed_jobs&#x27;,
+        &#x27;auto_create&#x27; =&gt; true,
+    ],
+],</code></pre>
+<p>Driver memakai koneksi PDO aplikasi dan mendukung MySQL/MariaDB serta SQLite.</p>
+<h3 id="verifikasi-queue">Verifikasi queue</h3>
+<pre><code>composer test
+php system/console.php queue:work --once</code></pre>
+<p>Test queue berada di <code>tests/Unit/Queue</code>. Payload queue tidak boleh dapat diakses HTTP dan <code>storage/queue</code> hanya writable oleh user aplikasi/worker.</p>
+<h2 id="benchmark-api">Benchmark API</h2>
+<p>Untuk mengukur latency dan throughput endpoint API (project sendiri maupun URL eksternal), gunakan command CLI <code>api:bench</code> di <code>system/console.php</code>. Command ini mengirim sejumlah request HTTP konkuren memakai <code>curl_multi</code> dan mencetak ringkasan hasil. Ini tool CLI/dev, bukan endpoint HTTP baru, jadi tidak menambah permukaan publik.</p>
+<p>Class intinya adalah <code>System\Core\Benchmark\ApiBenchmark</code>, dengan dua bagian terpisah: <code>run()</code> yang melakukan request sungguhan, dan <code>summarize()</code> yang murni menghitung statistik dari hasil request (bisa diuji tanpa network, lihat <code>tests/Unit/Benchmark/ApiBenchmarkTest.php</code>).</p>
+<h3 id="menjalankan-benchmark">Menjalankan benchmark</h3>
+<pre><code>php system/console.php api:bench --url=http://codekop.test/api/health
+php system/console.php api:bench --url=http://codekop.test/api/health --requests=200 --concurrency=20
+composer bench:api -- --url=http://codekop.test/api/health</code></pre>
+<p>Opsi yang tersedia:</p>
+<pre><code>--url=            URL target (wajib)
+--requests=100     Jumlah total request
+--concurrency=10   Jumlah request paralel
+--method=GET       Metode HTTP (GET, POST, PUT, DELETE, ...)
+--header=&quot;A: B&quot;    Header tambahan, bisa diulang untuk beberapa header
+--body=...         Body request (dipakai jika method bukan GET/HEAD)
+--timeout=10       Timeout per request dalam detik
+--insecure         Lewati verifikasi TLS (endpoint self-signed lokal)</code></pre>
+<p>Contoh benchmark request <code>POST</code> dengan header dan body:</p>
+<pre><code>php system/console.php api:bench \
+  --url=http://codekop.test/api/echo \
+  --method=POST \
+  --header=&quot;Content-Type: application/json&quot; \
+  --body=&#x27;{&quot;a&quot;:1}&#x27; \
+  --requests=50 --concurrency=10</code></pre>
+<h3 id="membaca-hasil">Membaca hasil</h3>
+<pre><code>Benchmark: GET http://codekop.test/api/health
+  requests=100 concurrency=10 timeout=10.0s
+  total=100 success=100 failed=0 wall_time=0.412s rps=242.72
+  min=3.10ms avg=8.45ms median=7.90ms p90=12.30ms p95=14.10ms p99=18.02ms max=19.55ms
+  status codes:
+    200: 100</code></pre>
+<p><code>failed</code> menghitung request dengan status di luar rentang 2xx/3xx atau yang gagal koneksi (timeout, DNS, koneksi ditolak, dsb). Jika ada error koneksi, beberapa contoh pesannya ditampilkan pada bagian <code>sample errors</code>. Naikkan <code>--concurrency</code> untuk mensimulasikan beban paralel yang lebih tinggi, dan naikkan <code>--timeout</code> jika endpoint target memang lambat secara wajar (mis. laporan berat) supaya request tidak dihitung gagal secara tidak akurat.</p>
+<h2 id="tutorial-crud-dengan-codex-atau-claude">Tutorial CRUD dengan Codex atau Claude</h2>
+<p>Sebelum meminta AI menulis CRUD, minta AI membaca aturan project dan pola kode yang sudah ada. Ini mencegah route, security, dan gaya kode baru bertabrakan dengan boilerplate.</p>
+<h3 id="file-yang-harus-dibaca">File yang harus dibaca</h3>
+<ol><li><code>AGENTS.md</code>: aturan perubahan, security, verifikasi, dan batasan agent.</li><li><code>README.md</code>: arsitektur, alur request, konfigurasi, dan cara menjalankan.</li><li><code>composer.json</code>: versi PHP, autoload PSR-4, dan dependency.</li><li><code>app/Routes/web.php</code> dan <code>app/Routes/api.php</code>: gaya route, method, parameter, dan middleware.</li><li>Controller, model, dan view yang paling mirip.</li><li>Schema atau migration database: tabel, kolom, index, dan relasi.</li><li><code>system/Core/*</code> hanya jika fitur menyentuh kernel framework.</li></ol>
+<h3 id="workflow">Workflow</h3>
+<ol><li><strong>Audit:</strong> AI membaca aturan dan file terkait, lalu menyebutkan gap tanpa mengubah file.</li><li><strong>Kontrak:</strong> tentukan route, field CRUD, validasi, permission, response, dan acceptance criteria.</li><li><strong>Implementasi:</strong> tambahkan route, controller, model, view, dan migration hanya pada scope fitur.</li><li><strong>Verifikasi:</strong> jalankan lint, test, smoke test, lalu periksa diff dan security regression.</li></ol>
+<h3 id="prompt-crud-siap-pakai">Prompt CRUD siap pakai</h3>
+<pre><code>Baca AGENTS.md, README.md, composer.json, app/Routes/web.php,
+app/Routes/api.php,
+dan file controller/model/view yang paling mirip. Jangan mengubah file dulu.
+
+Buat CRUD untuk resource &quot;products&quot; dengan field:
+- name: wajib, string maksimal 150 karakter
+- price: wajib, angka &gt;= 0
+- active: boolean
+
+Kebutuhan:
+- route GET index/create/edit/show dan POST/PUT/DELETE sesuai pola project
+- prepared statements dan validasi server-side
+- escaping semua output view
+- CSRF untuk request yang mengubah data
+- permission products.view/create/update/delete
+- jangan menambahkan login atau dependency baru
+
+Sebelum selesai: tampilkan file yang diubah, implementasikan perubahan,
+jalankan composer test dan lint, lalu laporkan risiko yang tersisa.</code></pre>
+<h3 id="checklist-review-hasil-ai">Checklist review hasil AI</h3>
+<ul><li>Route dan HTTP method sesuai kontrak.</li><li>Input divalidasi server-side dan output view memakai <code>e()</code>.</li><li>Query memakai prepared statement; identifier tidak berasal langsung dari input.</li><li>POST, PUT, PATCH, dan DELETE dilindungi CSRF bila berbasis session.</li><li>Permission dicek di server, bukan hanya menyembunyikan tombol di UI.</li><li>PHPUnit, lint, smoke test, dan <code>git diff</code> sudah diperiksa.</li></ul>
+<p>Panduan agent harus mengikuti <a href="../../AGENTS.md"><code>AGENTS.md</code></a>. Dokumentasi resmi Codex tentang <code>AGENTS.md</code> tersedia di <a href="https://learn.chatgpt.com/docs/agent-configuration/agents-md">OpenAI Docs</a>.</p>
+<h2 id="rbac-blueprint">RBAC blueprint</h2>
+<p>Boilerplate ini tidak memaksa login atau RBAC. Jika aplikasi membutuhkan otorisasi, gunakan RBAC di application layer dan hubungkan ke provider user/session milik aplikasi.</p>
+<h3 id="model-data-yang-direkomendasikan">Model data yang direkomendasikan</h3>
+<ul><li><code>roles</code>: <code>id</code>, <code>name</code>, <code>slug</code>; daftar role seperti admin, editor, viewer.</li><li><code>permissions</code>: <code>id</code>, <code>name</code>, <code>slug</code>; hak terkecil seperti <code>products.update</code>.</li><li><code>role_permissions</code>: <code>role_id</code>, <code>permission_id</code>; relasi role dan permission.</li><li><code>user_roles</code>: <code>user_id</code>, <code>role_id</code>; role yang dimiliki user.</li></ul>
+<h3 id="aturan-permission">Aturan permission</h3>
+<p>Gunakan pola <code>&lt;resource&gt;.&lt;action&gt;</code>:</p>
+<pre><code>products.view
+products.create
+products.update
+products.delete
+reports.export</code></pre>
+<p>Mulai dari permission spesifik. Hindari permission global seperti <code>is_admin</code> untuk semua operasi karena terlalu luas dan sulit diaudit.</p>
+<h3 id="implementasi-policy-di-server">Implementasi policy di server</h3>
+<pre><code>public function update(string $id): Response
+{
+    if (!$this-&gt;authorization-&gt;can(&#x27;products.update&#x27;)) {
+        return Response::json([
+            &#x27;error&#x27; =&gt; [&#x27;code&#x27; =&gt; &#x27;forbidden&#x27;],
+        ], 403);
+    }
+
+    // validasi input, query prepared statement, lalu simpan perubahan
+}</code></pre>
+<p>Aturan wajib:</p>
+<ul><li><strong>Deny by default:</strong> permission yang belum diberikan harus ditolak.</li><li><strong>Server-side:</strong> cek permission pada setiap action sensitif.</li><li><strong>Least privilege:</strong> berikan hanya hak yang diperlukan role.</li><li><strong>Audit:</strong> catat perubahan role, permission, dan action berisiko.</li></ul>
+<h3 id="prompt-ai-untuk-rbac">Prompt AI untuk RBAC</h3>
+<pre><code>Baca AGENTS.md dan dokumentasi project terlebih dahulu.
+Rancang RBAC untuk resource products dengan role admin, editor, viewer.
+
+Kriteria:
+- deny by default
+- permission granular: view/create/update/delete
+- cek permission di server-side controller/service
+- jangan menganggap hidden button sebagai security
+- gunakan prepared statements dan audit perubahan permission
+- jangan membuat login baru; gunakan user/session provider aplikasi
+- tambahkan test untuk allow, deny, dan user tanpa role
+
+Tampilkan schema, file yang diubah, threat model singkat, dan hasil verifikasi.</code></pre>
+    </article>
+</main>
+<footer class="docs-shell docs-footer">
+    <div>Codekop PHP MVC · Dokumentasi HTML</div>
+    <div>Support by <a href="https://aiti-solutions.com/" target="_blank" rel="noopener noreferrer">AITI Solutions</a> · <a href="https://www.codekop.com/" target="_blank" rel="noopener noreferrer">Codekop</a></div>
+</footer>
+<script src="../vendor/codemirror/lib/codemirror.js" defer></script>
+<script src="../vendor/codemirror/mode/xml/xml.js" defer></script>
+<script src="../vendor/codemirror/mode/javascript/javascript.js" defer></script>
+<script src="../vendor/codemirror/mode/css/css.js" defer></script>
+<script src="../vendor/codemirror/mode/htmlmixed/htmlmixed.js" defer></script>
+<script src="../vendor/codemirror/mode/clike/clike.js" defer></script>
+<script src="../vendor/codemirror/mode/php/php.js" defer></script>
+<script src="../vendor/codemirror/mode/shell/shell.js" defer></script>
+<script src="../vendor/codemirror/mode/sql/sql.js" defer></script>
+<script src="../codemirror-init.js?v=2" defer></script>
+</body>
+</html>

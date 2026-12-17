@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="id" data-theme="dark" data-radius="flat">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Benchmark: PHP-FPM, FrankenPHP, Swoole, JIT, PHP 8.2–8.4 — dokumentasi Codekop PHP MVC.">
+    <title>Benchmark: PHP-FPM, FrankenPHP, Swoole, JIT, PHP 8.2–8.4 · Dokumentasi Codekop PHP MVC</title>
+    <link rel="icon" href="../logo-codekop-white.png">
+    <link rel="stylesheet" href="../../assets/retro-term/retro-term.min.css">
+    <link rel="stylesheet" href="../docs.css?v=2">
+    <link rel="stylesheet" href="../vendor/codemirror/lib/codemirror.css">
+</head>
+<body>
+<header class="docs-shell docs-nav">
+    <a class="docs-brand" href="../index.html">
+        <img src="../logo-codekop-white.png" alt="Codekop MVC">
+        <span>Codekop PHP MVC</span>
+    </a>
+    <nav class="docs-nav-actions" aria-label="Navigasi dokumentasi">
+        <a class="rt-btn rt-btn-secondary" href="../index.html">Semua materi</a>
+            <a class="rt-btn rt-btn-secondary" href="framework.html">Framework, routing &amp; mulai cepat</a>
+            <a class="rt-btn rt-btn-secondary" href="backend.html">Backend: queue, CRUD, RBAC</a>
+            <a class="rt-btn rt-btn-secondary" href="production.html">Production, security, testing</a>
+    </nav>
+</header>
+<main class="docs-shell docs-main">
+    <article class="docs-content">
+<h1 id="benchmark-php-fpm-frankenphp-swoole-jit-php-8284">Benchmark: PHP-FPM, FrankenPHP, Swoole, JIT, PHP 8.2–8.4</h1>
+<p>Dokumentasi ini membandingkan kecepatan Codekop PHP MVC pada beberapa server PHP dan versi PHP. Pengukuran dijalankan di Docker dengan perintah <code>api:bench</code> dari <code>system/console.php</code>. Penjelasan perintahnya ada di bagian <a href="backend.html#benchmark-api">Benchmark API</a>.</p>
+<h2 id="ringkasan">Ringkasan</h2>
+<p>Pengujian mencakup lima jenis server PHP pada versi 8.2–8.4. Semua angka di bawah berasal dari pengujian yang benar-benar dijalankan.</p>
+<ul>
+    <li><strong>Yang dibandingkan:</strong> PHP-FPM dengan Apache2 dan Nginx, FrankenPHP mode klasik dan worker, serta Swoole.</li>
+    <li><strong>Yang diukur:</strong> <code>GET /api/health</code> tanpa database, dan <code>GET /api/db/transaksi</code> yang membaca tabel uji berisi 20.000 baris. Database uji terpisah dari database aplikasi <code>estock</code>.</li>
+    <li><strong>Hasil tercepat:</strong> Swoole mendapat sekitar 17–25 ribu request per detik untuk health dan 8–11 ribu untuk query database. Swoole masih eksperimental.</li>
+    <li><strong>FrankenPHP worker:</strong> mendapat sekitar 4,7–8,1 ribu request per detik untuk health dan 5,5–6 ribu untuk database. Angka ini baru benar setelah konfigurasi Caddy diperbaiki. Sebelumnya, request tidak pernah masuk ke worker yang sedang diuji.</li>
+    <li><strong>Pilihan paling aman:</strong> PHP-FPM dengan Nginx atau Apache2. Keduanya langsung cocok dengan framework ini dan kecepatannya sebanding dengan FrankenPHP mode klasik.</li>
+    <li><strong>Masalah yang ditemukan:</strong> pengujian menemukan beberapa bug pada bootstrap Swoole dan konfigurasi FrankenPHP worker. Semuanya dijelaskan pada bagian <a href="#bug-yang-ditemukan--diperbaiki-selama-validasi">bug yang ditemukan</a>.</li>
+    <li>Semua container memakai paling banyak 2 GB RAM. Saat diuji dengan 2 CPU, penggunaan CPU menjadi batas utama, bukan RAM.</li>
+    <li>Data lengkap tersedia di <code>docker/benchmark/results/results.csv</code>, <code>results-db.csv</code>, dan <code>resource-usage.csv</code>.</li>
+</ul>
+<h2 id="metodologi">Metodologi</h2>
+<ul>
+    <li>Setiap container dibatasi hingga <strong>2 CPU dan 2 GB RAM</strong>. Dengan batas yang sama, hasil antarserver lebih mudah dibandingkan.</li>
+    <li>Server diuji satu per satu: build, jalankan, ukur, lalu hentikan sebelum pindah ke server berikutnya. Jadi container tidak berebut sumber daya.</li>
+    <li>Perintah ukur dijalankan dari komputer host, di luar container: <code>php system/console.php api:bench</code>. Ini menyerupai pengukuran API dari komputer klien.</li>
+    <li>Pengujian utama memakai <code>GET /api/health</code>. Endpoint ini tidak memakai session atau database, sehingga pengukuran lebih fokus pada biaya server PHP. Batasan worker dijelaskan di bagian <a href="#catatan-penting-mode-worker-frankenphp-worker--swoole">Catatan mode worker</a>.</li>
+</ul>
+<h2 id="matrix">Matrix</h2>
+<p><strong>Istilah singkat:</strong> runtime adalah cara aplikasi PHP dijalankan; RPS adalah jumlah request yang selesai tiap detik; stateless berarti endpoint tidak memakai session; worker adalah proses PHP yang tetap hidup untuk melayani banyak request; PDO adalah penghubung database bawaan PHP; JIT adalah fitur optimasi PHP.</p>
+<div class="docs-table-wrap"><table><thead><tr><th scope="col">Runtime</th><th scope="col">8.2</th><th scope="col">8.3</th><th scope="col">8.4</th><th scope="col">Status</th></tr></thead><tbody><tr><td>PHP-FPM + Apache2</td><td><strong>diukur</strong></td><td><strong>diukur</strong></td><td><strong>diukur</strong></td><td>smoke test lulus</td></tr><tr><td>PHP-FPM + Nginx</td><td><strong>diukur</strong></td><td><strong>diukur</strong></td><td><strong>diukur</strong></td><td>smoke test lulus</td></tr><tr><td>FrankenPHP (klasik)</td><td><strong>diukur</strong></td><td><strong>diukur</strong></td><td><strong>diukur</strong></td><td>smoke test lulus</td></tr><tr><td>FrankenPHP (worker mode)</td><td><strong>diukur</strong></td><td><strong>diukur</strong></td><td><strong>diukur</strong></td><td><strong>eksperimental</strong>, lihat catatan — smoke test lulus setelah bug diperbaiki</td></tr><tr><td>Swoole</td><td><strong>diukur</strong></td><td><strong>diukur</strong></td><td><strong>diukur</strong></td><td><strong>eksperimental</strong>, lihat catatan — smoke test lulus setelah bug diperbaiki</td></tr></tbody></table></div>
+<p>Semua runtime berhasil dijalankan pada PHP 8.2, 8.3, dan 8.4. Script <code>run-matrix.sh</code> menyelesaikan seluruh kombinasi. Hasil lengkap ada di <code>results/results.csv</code> dan <code>results/results-db.csv</code>. PHP 8.5 belum bisa diuji karena ekstensi yang dibutuhkan gagal dibuat untuk image PHP 8.5.</p>
+<p>JIT diuji dalam dua keadaan: aktif dan nonaktif. Pengaturannya memakai <code>BENCH_JIT=on|off</code>; lihat bagian Cara pakai.</p>
+<h3 id="bug-yang-ditemukan--diperbaiki-selama-validasi">Bug yang ditemukan &amp; diperbaiki selama validasi</h3>
+<p>Uji langsung menemukan beberapa masalah yang tidak terlihat dari proses build saja. Semua masalah berikut sudah diperbaiki:</p>
+<ul>
+<li><strong>Swoole gagal dibuat:</strong> pemasangan ekstensi Swoole mengaktifkan Brotli, tetapi image belum memiliki paket <code>libbrotli-dev</code>. Paket itu ditambahkan ke <code>docker/benchmark/swoole/Dockerfile</code>.</li>
+<li><strong>Request kedua membuat Swoole error:</strong> daftar route hanya dimuat sekali karena <code>system/run.php</code> memakai <code>require_once</code>. Pada server yang hidup lama, request berikutnya kehilangan variabel <code>$routes</code>. Bootstrap Swoole dan FrankenPHP worker kini memuat route di awal lalu menyediakan nilainya pada setiap request. File inti framework tidak diubah.</li>
+<li><strong>Halaman 404 membuat worker berhenti:</strong> template 404 membutuhkan nilai <code>CSP_NONCE</code>, tetapi bootstrap worker tidak membuatnya. Nilai kosong sekarang dibuat sekali saat worker mulai. Bootstrap ini memang tidak mengirim header CSP.</li>
+<li><strong>Apache tidak mau mulai:</strong> perintah <code>apache2-foreground</code> hanya tersedia di image <code>php:apache</code>. Karena image uji memasang Apache di atas <code>php:fpm</code>, perintah startup diganti menjadi <code>apache2ctl -D FOREGROUND</code>.</li>
+<li><strong>Aturan blokir Caddy gagal dibaca:</strong> Caddy memakai aturan ekspresi RE2, yang tidak mendukung negative lookahead seperti <code>(?!...)</code>. Aturan tersebut diganti dengan matcher <code>not path</code>.</li>
+<li><strong>File Composer sempat bisa dibaca lewat Caddy:</strong> aturan awal tidak memblokir <code>composer.json</code> dan <code>composer.lock</code>. Keduanya kini masuk ke matcher <code>@meta_files</code>, agar aturannya sejalan dengan <code>.htaccess</code>.</li>
+<li><strong>Angka p99 dan max tertukar:</strong> urutan nilai pada output <code>api:bench</code> salah. Urutan argumen <code>sprintf</code> di <code>system/console.php</code> sudah diperbaiki.</li>
+<li><strong>Swoole tidak menemukan konfigurasi database:</strong> koneksi membaca <code>$dbconfig</code> dari variabel global PHP. Nilai yang dibuat di dalam fungsi request hanya menjadi variabel lokal. Bootstrap sekarang menyimpan konfigurasi saat mulai dan mengisi ulang variabel global sebelum memproses tiap request.</li>
+<li><strong>FrankenPHP worker ternyata tidak menerima request:</strong> Caddy menjalankan <code>/index.php</code> dengan cara biasa, sehingga worker yang didaftarkan tidak dipakai. Worker terlihat hidup, tetapi semua request melewatinya. Hal ini dibuktikan dengan menambahkan <code>throw</code> sementara pada worker: sebelum perbaikan error tidak muncul, sesudahnya error muncul pada request pertama.</li>
+</ul>
+<p>Perbaikan Caddy mengarahkan request ke <code>/frankenphp-worker.php</code>. File statis seperti CSS dan JavaScript tidak boleh ikut masuk ke worker, jadi file yang memang ada di disk tetap dilayani langsung oleh <code>file_server</code>.</p>
+<p>Perubahan itu juga menemukan celah: aturan lama mengecualikan <code>/frankenphp-worker.php</code> dari blokir file PHP. Karena file tersebut ada di disk, Caddy bisa mengirim isi kode PHP mentah ke pengunjung. Pengecualian dihapus; semua URL berakhiran <code>.php</code> kini diblokir dari akses langsung. Caddy tetap bisa menjalankan worker lewat rewrite internal.</p>
+<p>Setelah perbaikan, seluruh pengukuran diulang. FrankenPHP worker mendapat sekitar 4,7–8,1 ribu request per detik untuk <code>GET /api/health</code>, naik dari 1,6–4,1 ribu. Untuk <code>GET /api/db/transaksi</code>, hasilnya naik dari 1,05–1,34 ribu menjadi 5,5–6 ribu request per detik. File hasil lama diganti; kolom <code>note</code> menandai hasil baru dengan <code>worker_rewrite_fix_verified</code>.</p>
+<h2 id="struktur">Struktur</h2>
+<pre><code>docker/benchmark/
+  _shared/jit-entrypoint.sh   # toggle opcache.jit dari env BENCH_JIT
+  php-fpm-apache/              # php:${PHP_VERSION}-fpm + Apache (mod_proxy_fcgi)
+  php-fpm-nginx/                # php:${PHP_VERSION}-fpm + Nginx
+  frankenphp/                    # dunglas/frankenphp:php${PHP_VERSION}, mode klasik
+  frankenphp-worker/              # sama, mode worker (frankenphp-worker.php)
+  swoole/                          # php:${PHP_VERSION}-cli + ext-swoole
+  db/init.sql                       # skema+data seed benchmark-only (lihat &quot;Pengujian dengan database&quot;)
+  docker-compose.yml               # 1 service contoh per runtime (PHP 8.4) + db untuk uji manual
+  run-matrix.sh                     # orkestrator: build+run+bench+teardown seluruh matrix
+  results/results.csv               # hasil GET /api/health yang benar-benar terukur (di-commit)
+  results/results-db.csv            # hasil GET /api/db/transaksi (kolom endpoint tambahan)</code></pre>
+<p>Setiap image memakai source project yang sama dari root repository dan menjalankan <code>composer install --no-dev</code>. Cara ini mengikuti Dockerfile deployment yang sudah tersedia.</p>
+<h2 id="cara-pakai">Cara pakai</h2>
+<p>Untuk menjalankan semua kombinasi, gunakan perintah ini. Proses bisa lama karena banyak image Docker yang perlu dibuat:</p>
+<pre><code>bash docker/benchmark/run-matrix.sh</code></pre>
+<p>Untuk membatasi pengujian ke server tertentu dan PHP 8.4:</p>
+<pre><code># Hanya php-fpm-nginx dan frankenphp, hanya PHP 8.4
+bash docker/benchmark/run-matrix.sh php-fpm-nginx frankenphp -- 8.4</code></pre>
+<p>Untuk menguji satu server secara manual, jalankan perintah berikut. Contoh ini memakai Nginx dan endpoint health:</p>
+<pre><code>docker build --build-arg PHP_VERSION=8.4 \
+  -f docker/benchmark/php-fpm-nginx/Dockerfile -t bench-nginx-84 .
+docker run -d --rm --cpus=2 --memory=2g -p 18080:80 \
+  -e BENCH_JIT=on --name bench_run bench-nginx-84
+php system/console.php api:bench --url=http://127.0.0.1:18080/api/health \
+  --requests=300 --concurrency=20
+docker stop bench_run</code></pre>
+<p>Atau jalankan satu layanan lewat Docker Compose. Contoh ini memakai PHP 8.4 dengan JIT nonaktif:</p>
+<pre><code>docker compose -f docker/benchmark/docker-compose.yml up --build php-fpm-nginx</code></pre>
+<h2 id="pengujian-dengan-database-transaksi">Pengujian dengan database (transaksi)</h2>
+<p>Bagian sebelumnya hanya mengukur <code>GET /api/health</code>, yang tidak mengakses database. Endpoint <code>GET /api/db/transaksi</code> mengukur request yang benar-benar membaca data lewat PDO. Endpoint ini menjalankan query <code>SELECT ... FROM penjualan ORDER BY id DESC LIMIT :limit</code>. Kodenya ada di <code>app/Controllers/Api.php</code> dan route-nya di <code>app/Routes/api.php</code>.</p>
+<p>Pengujian memakai database khusus, bukan database aplikasi <code>estock</code>, agar request benchmark tidak menyentuh data produksi. File <code>docker/benchmark/db/init.sql</code> membuat tabel uji dengan susunan kolom dan index yang sama seperti tabel <code>penjualan</code> asli, lalu mengisinya dengan 20.000 baris data contoh.</p>
+<p><code>app/Config/Database.php</code> bisa menerima alamat dan kredensial database dari environment variable: <code>DB_HOST</code>, <code>DB_PORT</code>, <code>DB_NAME</code>, <code>DB_USER</code>, dan <code>DB_PASSWORD</code>. Jika nilainya tidak diatur, konfigurasi lama tetap dipakai. Ini membuat container benchmark bisa memakai database uji tanpa mengubah konfigurasi lokal atau produksi.</p>
+<p>Jalankan:</p>
+<pre><code># Matrix penuh (5 runtime x 4 versi x 2 JIT), endpoint health + DB sekaligus
+bash docker/benchmark/run-matrix.sh --with-db
+
+# Dibatasi ke kombinasi tertentu, sama seperti tanpa --with-db
+bash docker/benchmark/run-matrix.sh --with-db php-fpm-nginx swoole -- 8.4</code></pre>
+<p>Dengan opsi <code>--with-db</code>, script menyalakan satu container MariaDB untuk dipakai bersama oleh semua server yang diuji, lalu mematikannya setelah selesai. Database ini berada di luar batas 2 CPU/2 GB karena yang diukur adalah server PHP. Hasilnya disimpan di <code>docker/benchmark/results/results-db.csv</code>.</p>
+<p>Manual/compose:</p>
+<pre><code>docker compose -f docker/benchmark/docker-compose.yml up -d --build db php-fpm-nginx
+curl &quot;http://127.0.0.1:18082/api/db/transaksi?limit=20&quot;
+php system/console.php api:bench \
+  --url=&quot;http://127.0.0.1:18082/api/db/transaksi?limit=20&quot; --requests=300 --concurrency=20</code></pre>
+<h2 id="hasil-smoke-test-nyata-php-84">Hasil (smoke test nyata, PHP 8.4)</h2>
+<p>Hasil berikut diambil dengan membangun image, menjalankan container dengan batas 2 CPU/2 GB, lalu mengukur 300 request dengan 20 request bersamaan. Komputer penguji memiliki 12 core dan RAM 14 GB, tetapi saat itu dipakai proses lain. Angka ini hanya gambaran awal; ukur kembali di komputer target sebelum membuat keputusan kapasitas.</p>
+<p><strong>Cara membaca tabel:</strong> RPS adalah jumlah request yang selesai tiap detik. <em>avg</em> adalah waktu rata-rata satu request. <em>p95</em> berarti 95% request selesai dalam waktu tersebut atau lebih cepat; <em>p99</em> memakai batas 99%.</p>
+<div class="docs-table-wrap"><table><thead><tr><th scope="col">Runtime</th><th scope="col">PHP</th><th scope="col">JIT</th><th scope="col">RPS</th><th scope="col">avg (ms)</th><th scope="col">p95 (ms)</th><th scope="col">p99 (ms)</th><th scope="col">Sukses</th></tr></thead><tbody><tr><td>php-fpm+nginx</td><td>8.4</td><td>off</td><td>5618.00</td><td>3.20</td><td>12.37</td><td>13.82</td><td>300/300</td></tr><tr><td>php-fpm+nginx</td><td>8.4</td><td>on</td><td>6452.01</td><td>2.74</td><td>3.63</td><td>11.23</td><td>300/300</td></tr><tr><td>php-fpm+apache</td><td>8.4</td><td>off</td><td>5461.40</td><td>3.23</td><td>10.46</td><td>13.22</td><td>300/300</td></tr><tr><td>php-fpm+apache</td><td>8.4</td><td>on</td><td>6038.65</td><td>2.86</td><td>3.75</td><td>10.21</td><td>300/300</td></tr><tr><td>FrankenPHP (klasik)</td><td>8.4</td><td>off</td><td>4955.81</td><td>3.38</td><td>6.99</td><td>8.93</td><td>300/300</td></tr><tr><td>FrankenPHP (klasik)</td><td>8.4</td><td>on</td><td>5324.07</td><td>3.37</td><td>14.70</td><td>17.12</td><td>300/300</td></tr><tr><td>FrankenPHP (worker, eksperimental)</td><td>8.4</td><td>off</td><td>7715.08</td><td>2.24</td><td>3.93</td><td>5.22</td><td>300/300</td></tr><tr><td>FrankenPHP (worker, eksperimental)</td><td>8.4</td><td>on</td><td>5828.42</td><td>3.01</td><td>10.29</td><td>11.86</td><td>300/300</td></tr><tr><td>Swoole (eksperimental)</td><td>8.4</td><td>off</td><td>21851.40</td><td>0.65</td><td>1.35</td><td>9.97</td><td>300/300</td></tr><tr><td>Swoole (eksperimental)</td><td>8.4</td><td>on</td><td>16676.93</td><td>0.79</td><td>2.62</td><td>9.09</td><td>300/300</td></tr></tbody></table></div>
+<p>Semua server juga diuji agar file internal seperti <code>composer.json</code> dan <code>system/console.php</code> tidak bisa dibuka lewat web. File publik di <code>assets/</code> tetap bisa dibuka. Swoole dan FrankenPHP worker juga diperiksa agar tetap hidup setelah menerima request biasa dan request 404.</p>
+<p>Swoole tidak membuat proses PHP baru untuk setiap request; proses worker tetap hidup dan menangani request berikutnya. Hasil FrankenPHP worker pada tabel ini juga sudah benar, setelah request diarahkan ke worker yang tepat.</p>
+<p>Pada pengukuran singkat ini, FrankenPHP mode klasik mendapat sekitar 5 ribu request per detik, sedangkan PHP-FPM mendapat sekitar 5,5–6,5 ribu. Selisih tersebut belum cukup untuk menyatakan salah satunya pasti lebih cepat: sampelnya hanya 300 request dan komputer penguji sedang dipakai proses lain. Untuk hasil lebih kuat, jalankan ulang saat komputer tidak sibuk dan gunakan 2.000–5.000 request.</p>
+<p>Pengukuran semua server dengan PHP 8.2–8.4 sudah selesai untuk endpoint health dan database. Lihat <code>docker/benchmark/results/results.csv</code> dan <code>results-db.csv</code> untuk semua angkanya.</p>
+<h2 id="kesimpulan">Kesimpulan</h2>
+<p>Kesimpulan di bawah menggabungkan hasil beberapa kali pengukuran. File <code>results.csv</code> berisi pengukuran singkat saat komputer relatif lengang. File <code>resource-usage.csv</code> berisi pengukuran selama sekitar 8 detik, saat komputer sedang sibuk membuat image Docker. Karena itu angka kecepatan di file kedua lebih rendah. Perbandingan CPU dan RAM tetap berguna karena semua server diuji dalam keadaan host yang sama.</p>
+<p><strong>Kecepatan untuk <code>GET /api/health</code>:</strong> kisaran ini merangkum beberapa kali pengujian dengan PHP 8.2–8.4, JIT aktif dan nonaktif. Setiap pengujian memakai 300 request dan 20 request bersamaan. Angka FrankenPHP worker sudah diukur ulang setelah perbaikannya.</p>
+<div class="docs-table-wrap"><table><thead><tr><th scope="col">Runtime</th><th scope="col">Kisaran RPS</th><th scope="col">Karakter</th></tr></thead><tbody><tr><td>Swoole</td><td>~16.700–24.800</td><td>Paling cepat. Proses PHP tetap hidup, jadi tidak perlu membuat proses baru untuk setiap request.</td></tr><tr><td>FrankenPHP (worker)</td><td>~4.700–8.100</td><td>Urutan kedua. Hasil ini diukur ulang setelah bug Caddy diperbaiki.</td></tr><tr><td>FrankenPHP (klasik)</td><td>~2.500–7.100</td><td>Hasilnya mirip PHP-FPM, tetapi berubah-ubah antar pengujian karena komputer host sedang sibuk.</td></tr><tr><td>PHP-FPM + Nginx</td><td>~2.500–6.900</td><td>Hasil berubah-ubah antar pengujian; beberapa kali waktu p99 meningkat.</td></tr><tr><td>PHP-FPM + Apache2</td><td>~2.200–6.000</td><td>Hasilnya mirip dengan Nginx.</td></tr></tbody></table></div>
+<p><strong>Kecepatan untuk <code>GET /api/db/transaksi</code>:</strong> rangkuman pengujian pada tabel berisi 20.000 baris, dengan PHP 8.2–8.4 dan JIT aktif maupun nonaktif. Database uji dijelaskan pada bagian Pengujian dengan database.</p>
+<div class="docs-table-wrap"><table><thead><tr><th scope="col">Runtime</th><th scope="col">Kisaran RPS</th><th scope="col">Karakter</th></tr></thead><tbody><tr><td>Swoole</td><td>~8.200–11.100</td><td>Tetap paling cepat. Query database membuat hasilnya turun sekitar setengah dibanding <code>/api/health</code>.</td></tr><tr><td>FrankenPHP (worker)</td><td>~5.500–6.000</td><td>Urutan kedua dan lebih cepat dari PHP-FPM serta FrankenPHP klasik. Hasilnya paling konsisten antar versi PHP dan pengaturan JIT.</td></tr><tr><td>PHP-FPM + Nginx</td><td>~2.200–3.000</td><td>Hasilnya paling konsisten antar pengujian.</td></tr><tr><td>FrankenPHP (klasik)</td><td>~1.700–3.600</td><td>Hasilnya sebanding dengan PHP-FPM.</td></tr><tr><td>PHP-FPM + Apache2</td><td>~1.400–2.000</td><td>Sedikit lebih lambat dari Nginx pada pengujian ini.</td></tr></tbody></table></div>
+<p><strong>CPU dan RAM:</strong> angka berikut diambil saat server sibuk selama sekitar 8 detik. Angka FrankenPHP worker tidak valid karena diukur sebelum bug konfigurasi ditemukan. Angka server lainnya tidak terdampak. Nilai CPU sekitar 200% berarti kedua jatah CPU sedang digunakan penuh.</p>
+<div class="docs-table-wrap"><table><thead><tr><th scope="col">Runtime</th><th scope="col">CPU terpakai</th><th scope="col">RAM (awal → ~8 detik beban)</th></tr></thead><tbody><tr><td>PHP-FPM+Apache</td><td>~190–210% (penuh)</td><td>28MB → 56MB</td></tr><tr><td>PHP-FPM+Nginx</td><td>~190–210% (penuh)</td><td>30MB → 61MB</td></tr><tr><td>FrankenPHP (klasik)</td><td>~190–210% (penuh)</td><td>42MB → 80MB (paling boros — wajar, proses Caddy/Go plus interpreter PHP tertanam)</td></tr><tr><td>Swoole</td><td>~190–210% (penuh)</td><td>22MB → 36MB (paling irit)</td></tr><tr><td><del>FrankenPHP (worker)</del></td><td><del>120–140%</del> <strong>tidak valid, lihat catatan</strong></td><td><del>39MB → 70MB</del> <strong>tidak valid, lihat catatan</strong></td></tr></tbody></table></div>
+<p>Semua server memakai kurang dari batas RAM 2 GB. Dengan batas 2 CPU, CPU menjadi sumber daya yang lebih cepat penuh daripada RAM.</p>
+<p><strong>Pengaruh JIT:</strong> hasilnya tidak selalu naik saat JIT diaktifkan. Contohnya, PHP-FPM + Nginx naik dari 5.618 ke 6.452 request per detik, sedangkan FrankenPHP worker turun dari 7.715 ke 5.828. Endpoint health hanya melakukan pekerjaan singkat, jadi hasil ini belum cukup untuk menilai manfaat JIT pada aplikasi yang banyak berhitung.</p>
+<p><strong>Kesimpulan praktis</strong>:</p>
+<ol>
+<li><strong>Swoole paling cepat</strong> pada kedua endpoint dan memakai RAM paling sedikit. Namun Swoole masih eksperimental. Saat ini, body JSON belum terbaca dan halaman HTML belum aman memakai CSP nonce. Endpoint database dengan request GET sudah berhasil setelah bug konfigurasi database diperbaiki.</li>
+<li><strong>FrankenPHP worker berada di urutan kedua untuk health</strong> dan menjadi yang tercepat untuk endpoint database setelah konfigurasi Caddy diperbaiki. Mode ini masih eksperimental: masalah CSP nonce belum selesai dan belum ada pengalaman pemakaian di production.</li>
+<li><strong>PHP-FPM dengan Nginx atau Apache2 adalah pilihan paling aman.</strong> Keduanya cocok dengan framework tanpa perubahan khusus dan hasilnya sebanding dengan FrankenPHP klasik.</li>
+<li><strong>FrankenPHP klasik punya kecepatan yang mirip PHP-FPM</strong>, tetapi memakai RAM lebih banyak dan ukuran image Docker paling besar.</li>
+<li><strong>Angka CPU/RAM FrankenPHP worker tidak bisa dipakai.</strong> Angka itu diambil sebelum bug konfigurasi ditemukan. Ukur ulang dengan <code>docker stats</code> jika membutuhkan data yang benar.</li>
+<li><strong>Query database memperlambat sebagian besar server sekitar dua kali lipat.</strong> FrankenPHP worker hampir sama cepat pada kedua endpoint. Salah satu kemungkinan penyebabnya adalah koneksi database dipakai ulang selama proses worker tetap hidup.</li>
+<li><strong>Pastikan benchmark benar-benar menguji hal yang dimaksud.</strong> FrankenPHP worker sempat tampak normal, padahal request tidak pernah masuk ke worker. Pengujian langsung pada bagian kode worker menemukan masalah ini.</li>
+</ol>
+<p>Data lengkap tersedia di <code>docker/benchmark/results/results.csv</code> untuk endpoint health, <code>results-db.csv</code> untuk endpoint database, dan <code>resource-usage.csv</code> untuk penggunaan CPU/RAM.</p>
+<h2 id="catatan-penting-mode-worker-frankenphp-worker--swoole">Catatan penting: mode worker (FrankenPHP worker &amp; Swoole)</h2>
+<p>PHP-FPM biasanya memulai proses PHP untuk menangani request, lalu proses itu selesai. FrankenPHP worker dan Swoole memakai proses yang tetap hidup untuk menangani banyak request. Cara ini bisa lebih cepat, tetapi perlu perhatian khusus:</p>
+<ul>
+<li><code>CSP_NONCE</code> dibuat sebagai constant satu kali saat proses mulai. Nilainya tidak berubah untuk request berikutnya. Karena itu, bootstrap uji worker sengaja tidak mengirim header CSP.</li>
+<li>Di Swoole, isi request dari <code>php://input</code> tidak tersedia. Akibatnya, <code>Request::json()</code> membaca body kosong pada <code>POST /api/echo</code>.</li>
+<li>Server uji Swoole belum melayani file statis. File CSS dan JavaScript di <code>assets/</code> tidak bisa dibuka pada konfigurasi ini.</li>
+</ul>
+<p>Karena keterbatasan tersebut, pengujian worker hanya memakai <code>GET /api/health</code>: tanpa session, database, atau isi request. Jangan gunakan mode worker untuk halaman dengan nonce CSP atau endpoint yang membaca body JSON sampai keterbatasan tadi diatasi di framework.</p>
+<h2 id="menjaga-host-tetap-bersih">Menjaga host tetap bersih</h2>
+<p><code>run-matrix.sh</code> menghentikan setiap container sebelum lanjut ke server berikutnya. Image yang sudah dibuat tetap tersimpan agar bisa dipakai lagi. Jika ingin menghapus image benchmark dari komputer, jalankan:</p>
+<pre><code>docker images &#x27;codekop-bench-*&#x27; -q | xargs -r docker rmi</code></pre>
+    </article>
+</main>
+<footer class="docs-shell docs-footer">
+    <div>Codekop PHP MVC · Dokumentasi HTML</div>
+    <div>Support by <a href="https://aiti-solutions.com/" target="_blank" rel="noopener noreferrer">AITI Solutions</a> · <a href="https://www.codekop.com/" target="_blank" rel="noopener noreferrer">Codekop</a></div>
+</footer>
+<script src="../vendor/codemirror/lib/codemirror.js" defer></script>
+<script src="../vendor/codemirror/mode/xml/xml.js" defer></script>
+<script src="../vendor/codemirror/mode/javascript/javascript.js" defer></script>
+<script src="../vendor/codemirror/mode/css/css.js" defer></script>
+<script src="../vendor/codemirror/mode/htmlmixed/htmlmixed.js" defer></script>
+<script src="../vendor/codemirror/mode/clike/clike.js" defer></script>
+<script src="../vendor/codemirror/mode/php/php.js" defer></script>
+<script src="../vendor/codemirror/mode/shell/shell.js" defer></script>
+<script src="../vendor/codemirror/mode/sql/sql.js" defer></script>
+<script src="../codemirror-init.js?v=2" defer></script>
+</body>
+</html>

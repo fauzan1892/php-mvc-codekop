@@ -3,133 +3,34 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Dokumentasi Codekop PHP MVC berbasis Markdown untuk framework, backend, security, testing, dan production.">
+    <meta name="description" content="Dokumentasi HTML Codekop PHP MVC untuk framework, backend, security, testing, dan production.">
     <meta name="keywords" content="Codekop PHP MVC, framework PHP, queue PHP, PHPUnit, production PHP, security Apache Nginx">
     <meta name="author" content="Codekop Dev Team">
     <meta name="robots" content="index, follow">
     <title>Dokumentasi Codekop PHP MVC</title>
-    <link rel="icon" href="../assets/img/codekop-logo.png">
+    <link rel="icon" href="logo-codekop-white.png">
     <link rel="stylesheet" href="../assets/retro-term/retro-term.min.css">
-    <style>
-        :root { --docs-width: 1080px; --docs-code: #101827; --docs-green: #9effa9; }
-        body {
-            min-height: 100vh;
-            background: radial-gradient(circle at 10% 0%, rgba(99,91,255,.16), transparent 28rem),
-                radial-gradient(circle at 90% 10%, rgba(0,184,255,.12), transparent 24rem), var(--rt-bg);
-        }
-        .docs-shell { width: min(var(--docs-width), calc(100% - 2rem)); margin: 0 auto; }
-        .docs-layout { display:grid; grid-template-columns:220px minmax(0,1fr); gap:2rem; padding:3rem 0 5rem; }
-        .docs-sidebar { position:sticky; top:1rem; align-self:start; }
-        .docs-sidebar-title { margin-bottom:.75rem; color:var(--rt-muted); font-size:.72rem; font-weight:900; letter-spacing:.12em; text-transform:uppercase; }
-        .docs-sidebar-links a, .docs-sidebar-sections a { display:block; padding:.45rem .7rem; border-left:2px solid transparent; color:var(--rt-muted); font-size:.9rem; }
-        .docs-mobile-nav { display:none; }
-        .docs-mobile-nav label { display:block; margin-bottom:.4rem; color:var(--rt-muted); font-size:.72rem; font-weight:900; letter-spacing:.12em; text-transform:uppercase; }
-        .docs-mobile-nav select, .docs-sidebar-sections-select { width:100%; padding:.65rem .75rem; border:1px solid var(--rt-border); background:var(--rt-surface); color:var(--rt-text); font:inherit; }
-        .docs-sidebar-sections-select { display:none; }
-        .docs-sidebar a:hover { border-left-color:var(--rt-primary); color:var(--rt-text); }
-        .docs-sidebar-sections-title { margin-top:1.25rem; }
-        .docs-sidebar-sections a { padding-left:1.2rem; font-size:.82rem; }
-        .docs-sidebar-sections a[data-level="3"] { padding-left:1.8rem; font-size:.78rem; }
-        .docs-nav { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; padding:1.25rem 0; border-bottom:1px solid var(--rt-border); }
-        .docs-brand { display:inline-flex; align-items:center; gap:.75rem; color:var(--rt-text); font-weight:900; }
-        .docs-brand img { width:42px; height:42px; }
-        main { min-width:0; }
-        .docs-hero { max-width:760px; margin-bottom:2rem; }
-        .docs-hero h1 { margin-bottom:1rem; font-size:clamp(2rem,5vw,3.4rem); line-height:1.1; }
-        .docs-hero p, .docs-card p, .docs-reader-status { color:var(--rt-muted); line-height:1.7; }
-        .docs-card-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:1rem; }
-        .docs-card { padding:1.25rem; border:1px solid var(--rt-border); border-radius:14px; background:var(--rt-surface); }
-        .docs-card h2 { margin-top:0; font-size:1.15rem; }
-        .docs-card p:last-child { margin-bottom:0; }
-        .docs-reader { margin-top:3rem; padding-top:2rem; border-top:1px solid var(--rt-border); scroll-margin-top:1rem; }
-        .docs-reader[hidden] { display:none; }
-        .docs-reader-toolbar { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; }
-        .docs-reader-toolbar h2 { margin:0; }
-        .docs-markdown { max-width:900px; }
-        .docs-markdown h1, .docs-markdown h2, .docs-markdown h3, .docs-markdown h4 { margin-top:2rem; scroll-margin-top:1rem; }
-        .docs-markdown h1 { font-size:2rem; }
-        .docs-markdown h2 { font-size:1.5rem; }
-        .docs-markdown h3 { font-size:1.2rem; }
-        .docs-markdown p, .docs-markdown li { line-height:1.75; }
-        .docs-markdown ul, .docs-markdown ol { padding-left:1.5rem; }
-        .docs-markdown blockquote { margin:1rem 0; padding:.75rem 1rem; border-left:3px solid var(--rt-primary); color:var(--rt-muted); background:rgba(var(--rt-primary-rgb),.08); }
-        .docs-markdown pre { overflow-x:auto; padding:1rem; border:1px solid #26354f; background:var(--docs-code); color:var(--docs-green); font-size:.88rem; line-height:1.65; white-space:pre; }
-        .docs-markdown code { padding:.1rem .3rem; background:rgba(var(--rt-primary-rgb),.12); }
-        .docs-markdown pre code { padding:0; background:transparent; }
-        .docs-table-wrap { max-width:100%; overflow-x:auto; margin:1rem 0; }
-        .docs-markdown table { border-collapse:collapse; width:100%; font-size:.9rem; }
-        .docs-markdown th, .docs-markdown td { padding:.55rem .75rem; border:1px solid var(--rt-border); text-align:left; vertical-align:top; }
-        .docs-markdown th { background:var(--rt-surface); font-weight:700; white-space:nowrap; }
-        .docs-markdown tbody tr:nth-child(even) { background:rgba(var(--rt-primary-rgb),.04); }
-        .docs-footer { padding:2rem 0; border-top:1px solid var(--rt-border); color:var(--rt-muted); font-size:.85rem; text-align:center; }
-        @media (max-width:560px) {
-            .docs-shell { width:min(100% - 1rem, var(--docs-width)); }
-            .docs-layout { display:block; padding-top:1.75rem; }
-            .docs-sidebar { position:sticky; top:0; z-index:10; display:block; overflow:visible; margin-bottom:1.5rem; padding:.75rem 0 1rem; background:var(--rt-bg); }
-            .docs-sidebar-title { margin:0 0 .5rem; }
-            .docs-sidebar-links { display:none; }
-            .docs-mobile-nav { display:block; width:100%; }
-            .docs-sidebar-sections-title { display:none; }
-            .docs-sidebar-sections-title:not([hidden]) { display:block; margin:.85rem 0 .45rem; }
-            .docs-sidebar-sections { display:none; }
-            .docs-sidebar-sections-select:not([hidden]) { display:block; margin-top:.5rem; }
-            .docs-nav { align-items:flex-start; padding:.85rem 0; }
-            .docs-nav > .rt-d-inline-flex { width:100%; flex-wrap:wrap; }
-            .docs-brand img { width:34px; height:34px; }
-            .docs-hero h1 { font-size:clamp(1.9rem,9vw,2.6rem); }
-            .docs-markdown h1 { font-size:1.75rem; }
-            .docs-markdown pre { font-size:.76rem; }
-            .docs-reader, .docs-markdown h1, .docs-markdown h2, .docs-markdown h3, .docs-markdown h4 { scroll-margin-top:4.75rem; }
-        }
-    </style>
+    <link rel="stylesheet" href="docs.css?v=2">
 </head>
 <body>
 <header class="docs-shell docs-nav">
     <a class="docs-brand" href="../">
-        <img src="../assets/img/codekop-logo.png" alt="Codekop MVC">
+        <img src="logo-codekop-white.png" alt="Codekop MVC">
         <span>Codekop PHP MVC</span>
     </a>
-    <div class="rt-d-inline-flex rt-gap-2">
+    <div class="docs-nav-actions">
         <a class="rt-btn rt-btn-secondary" href="../">Beranda</a>
         <a class="rt-btn rt-btn-secondary" href="https://github.com/fauzan1892/php-mvc-codekop" target="_blank" rel="noopener noreferrer">GitHub</a>
     </div>
 </header>
 
-<div class="docs-shell docs-layout">
-    <aside class="docs-sidebar" aria-label="Navigasi dokumentasi">
-        <div class="docs-sidebar-title">Navigasi dokumentasi</div>
-        <nav class="docs-sidebar-links" aria-label="Daftar materi">
-            <a href="?doc=tutorials%2Fframework.md" data-doc="tutorials/framework.md">Framework, routing &amp; mulai cepat</a>
-            <a href="?doc=tutorials%2Fbackend.md" data-doc="tutorials/backend.md">Backend: queue, CRUD, RBAC</a>
-            <a href="?doc=tutorials%2Fproduction.md" data-doc="tutorials/production.md">Production, security, testing</a>
-            <a href="?doc=tutorials%2Fbenchmark.md" data-doc="tutorials/benchmark.md">Benchmark: PHP-FPM, FrankenPHP, Swoole, JIT</a>
-        </nav>
-        <div class="docs-mobile-nav">
-            <label for="docs-document-select">Materi</label>
-            <select id="docs-document-select" data-doc-select aria-label="Pilih materi dokumentasi">
-                <option value="">Pilih materi dokumentasi…</option>
-                <option value="tutorials/framework.md">Framework, routing &amp; mulai cepat</option>
-                <option value="tutorials/backend.md">Backend: queue, CRUD, RBAC</option>
-                <option value="tutorials/production.md">Production, security, testing</option>
-                <option value="tutorials/benchmark.md">Benchmark: PHP-FPM, FrankenPHP, Swoole, JIT</option>
-            </select>
-        </div>
-        <div class="docs-sidebar-title docs-sidebar-sections-title" data-doc-sections-title hidden>Bagian materi</div>
-        <nav class="docs-sidebar-sections" data-doc-sections aria-label="Bagian materi yang sedang dibaca"></nav>
-        <select class="docs-sidebar-sections-select" data-doc-sections-select aria-label="Pilih bagian materi" hidden>
-            <option value="">Pilih bagian materi…</option>
-        </select>
-    </aside>
-
-<main>
+<main class="docs-shell docs-main">
     <section class="docs-hero">
         <p class="rt-text-primary">FRAMEWORK DOCUMENTATION</p>
         <h1>Dokumentasi Codekop PHP MVC</h1>
         <p>
-            Index ini adalah pusat pembaca dokumentasi. Isi tutorial disimpan
-            sebagai Markdown dan dirender di halaman ini menggunakan JavaScript
-            lokal tanpa CDN. UI aplikasi memakai Retro-term sebagai baseline,
-            dengan style bersama tambahan di `assets/main.css`.
+            Setiap materi tersedia sebagai halaman HTML mandiri dengan
+            stylesheet lokal dan contoh kode yang disorot oleh CodeMirror.
         </p>
     </section>
 
@@ -137,39 +38,29 @@
         <article class="docs-card">
             <h2>Framework &amp; mulai cepat</h2>
             <p>Instalasi, alur request, struktur, split route web/API ala Laravel, controller, request, response, dan konfigurasi.</p>
-            <a class="rt-link" href="?doc=tutorials%2Fframework.md" data-doc="tutorials/framework.md">Baca materi →</a>
+            <a class="rt-link" href="tutorials/framework.html">Baca materi →</a>
         </article>
         <article class="docs-card">
             <h2>Backend</h2>
             <p>Queue worker, job, retry, CRUD dengan AI, workflow review, dan blueprint RBAC.</p>
-            <a class="rt-link" href="?doc=tutorials%2Fbackend.md" data-doc="tutorials/backend.md">Baca materi →</a>
+            <a class="rt-link" href="tutorials/backend.html">Baca materi →</a>
         </article>
         <article class="docs-card">
             <h2>Production aman</h2>
             <p>Security baseline, Apache2, Nginx, permission, queue service, PHPUnit, smoke test, dan operasi.</p>
-            <a class="rt-link" href="?doc=tutorials%2Fproduction.md" data-doc="tutorials/production.md">Baca materi →</a>
+            <a class="rt-link" href="tutorials/production.html">Baca materi →</a>
         </article>
         <article class="docs-card">
             <h2>Benchmark container</h2>
             <p>Matrix Docker PHP-FPM+Apache/Nginx, FrankenPHP (klasik &amp; worker), Swoole, JIT on/off, PHP 8.2–8.4, dengan hasil smoke test nyata.</p>
-            <a class="rt-link" href="?doc=tutorials%2Fbenchmark.md" data-doc="tutorials/benchmark.md">Baca materi →</a>
+            <a class="rt-link" href="tutorials/benchmark.html">Baca materi →</a>
         </article>
     </section>
 
-    <section class="docs-reader" id="tutorial-reader" hidden aria-live="polite">
-        <div class="docs-reader-toolbar">
-            <h2 id="tutorial-reader-title">Tutorial</h2>
-            <a class="rt-btn rt-btn-secondary" href="#" data-doc-clear>Kembali ke daftar</a>
-        </div>
-        <div class="docs-markdown" data-doc-content>
-            <p class="docs-reader-status">Pilih tutorial untuk membacanya.</p>
-        </div>
-    </section>
 </main>
-</div>
 
 <footer class="docs-shell docs-footer">
-    <div>Codekop PHP MVC · Dokumentasi Markdown</div>
+    <div>Codekop PHP MVC · Dokumentasi HTML</div>
     <div>
         Support by
         <a href="https://aiti-solutions.com/" target="_blank" rel="noopener noreferrer">AITI Solutions</a>
@@ -179,6 +70,5 @@
         <a href="https://github.com/fauzan1892/php-mvc-codekop" target="_blank" rel="noopener noreferrer">GitHub</a>
     </div>
 </footer>
-<script src="../assets/documentation/docs.js?v=10" defer></script>
 </body>
 </html>

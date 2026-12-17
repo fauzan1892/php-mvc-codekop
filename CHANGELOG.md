@@ -73,6 +73,8 @@ Semua perubahan penting pada project ini dicatat di file ini.
 
 ### Changed
 
+- Mengubah tutorial menjadi halaman HTML mandiri dengan stylesheet lokal dan
+  CodeMirror lokal untuk contoh kode.
 - Memindahkan CSS halaman welcome dan testing dari inline view ke asset utama
   `assets/main.css`, dengan Retro-term tetap menjadi stylesheet dasar.
 - Menormalkan contoh `app/Models/Test.php` ke namespace `App\\Models` agar

@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="id" data-theme="dark" data-radius="flat">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Framework dan Mulai Cepat — dokumentasi Codekop PHP MVC.">
+    <title>Framework dan Mulai Cepat · Dokumentasi Codekop PHP MVC</title>
+    <link rel="icon" href="../logo-codekop-white.png">
+    <link rel="stylesheet" href="../../assets/retro-term/retro-term.min.css">
+    <link rel="stylesheet" href="../docs.css?v=2">
+    <link rel="stylesheet" href="../vendor/codemirror/lib/codemirror.css">
+</head>
+<body>
+<header class="docs-shell docs-nav">
+    <a class="docs-brand" href="../index.html">
+        <img src="../logo-codekop-white.png" alt="Codekop MVC">
+        <span>Codekop PHP MVC</span>
+    </a>
+    <nav class="docs-nav-actions" aria-label="Navigasi dokumentasi">
+        <a class="rt-btn rt-btn-secondary" href="../index.html">Semua materi</a>
+            <a class="rt-btn rt-btn-secondary" href="backend.html">Backend: queue, CRUD, RBAC</a>
+            <a class="rt-btn rt-btn-secondary" href="production.html">Production, security, testing</a>
+            <a class="rt-btn rt-btn-secondary" href="benchmark.html">Benchmark: PHP-FPM, FrankenPHP, Swoole, JIT</a>
+    </nav>
+</header>
+<main class="docs-shell docs-main">
+    <article class="docs-content">
+<h1 id="framework-dan-mulai-cepat">Framework dan Mulai Cepat</h1>
+<p>Codekop PHP MVC adalah framework PHP-native untuk aplikasi web dan API. Routing, controller, model, view, session, CSRF, CSP, dan PDO tersedia tanpa framework besar. View tetap menggunakan PHP native, database menggunakan PDO, dan asset UI Retro-term disimpan lokal tanpa CDN.</p>
+<h2 id="persyaratan-dan-instalasi">Persyaratan dan instalasi</h2>
+<p>Persyaratan minimum adalah PHP 8.2+, Composer, dan database opsional. PHP 8.4 direkomendasikan.</p>
+<pre><code>composer install
+php -S 127.0.0.1:8080</code></pre>
+<p>Buka <code>/</code> untuk halaman utama atau <code>/api/health</code> untuk memeriksa endpoint API. Built-in server hanya untuk development; server tersebut tidak membaca <code>.htaccess</code> dan bukan representasi konfigurasi production.</p>
+<p>Pastikan folder berikut dapat ditulis oleh PHP:</p>
+<ul><li><code>storage/</code></li><li><code>storage/sessions/</code></li><li><code>storage/queue/</code> jika memakai file queue driver</li></ul>
+<p>Atur database pada <code>app/Config/Database.php</code>. Default <code>env</code> adalah <code>production</code>. Untuk development set environment variable <code>APP_ENV=development</code>; jangan memakai development di server publik.</p>
+<h2 id="alur-request">Alur request</h2>
+<pre><code>Browser atau API client
+    -&gt; Apache/Nginx rewrite
+    -&gt; index.php
+    -&gt; security headers dan CSP nonce
+    -&gt; app/Config/Config.php
+    -&gt; app/Config/Routes.php
+    -&gt; System\App
+    -&gt; middleware
+    -&gt; controller
+    -&gt; model/database atau service
+    -&gt; view atau JSON Response</code></pre>
+<p>Semua request aplikasi masuk melalui <code>index.php</code>. Dispatcher membatasi controller ke <code>app/Controllers</code> dan hanya memanggil method public yang valid.</p>
+<h2 id="setup-apache2-dan-nginx">Setup Apache2 dan Nginx</h2>
+<p>Document root menunjuk langsung ke root project. Semua request yang bukan file atau folder fisik diarahkan ke <code>index.php</code>. Sesuaikan path project, domain, dan socket PHP-FPM dengan server Anda.</p>
+<h3 id="apache2">Apache2</h3>
+<p>Aktifkan module rewrite dan headers:</p>
+<pre><code>sudo a2enmod rewrite headers
+sudo systemctl restart apache2</code></pre>
+<p>Buat virtual host, misalnya <code>/etc/apache2/sites-available/codekop.conf</code>:</p>
+<pre><code>&lt;VirtualHost *:80&gt;
+    ServerName codekop.test
+    DocumentRoot /var/www/php-mvc-codekop
+
+    &lt;Directory /var/www/php-mvc-codekop&gt;
+        AllowOverride All
+        Options -Indexes
+        Require all granted
+    &lt;/Directory&gt;
+
+    ErrorLog ${APACHE_LOG_DIR}/codekop-error.log
+    CustomLog ${APACHE_LOG_DIR}/codekop-access.log combined
+&lt;/VirtualHost&gt;</code></pre>
+<p>Aktifkan site lalu reload Apache:</p>
+<pre><code>sudo a2ensite codekop.conf
+sudo apache2ctl configtest
+sudo systemctl reload apache2</code></pre>
+<p>File <code>.htaccess</code> project memblokir akses langsung ke <code>app/</code>, <code>system/</code>, <code>storage/</code>, <code>vendor/</code>, dan <code>tests/</code>. <code>AllowOverride All</code> harus aktif agar aturan tersebut dibaca Apache.</p>
+<h3 id="nginx--php-fpm">Nginx + PHP-FPM</h3>
+<p>Gunakan <code>nginx.conf.example</code> sebagai dasar server block. Location exact hanya meneruskan <code>/index.php</code>; URL PHP lain harus menghasilkan <code>404</code>.</p>
+<pre><code>server {
+    listen 80;
+    server_name codekop.test;
+    root /var/www/php-mvc-codekop;
+    index index.php;
+
+    charset utf-8;
+    client_max_body_size 10m;
+
+    location / {
+        try_files $uri $uri/ /index.php?url=$uri&amp;$query_string;
+    }
+
+    location ~ ^/(app|system|storage|vendor|tests)/ {
+        deny all;
+        return 404;
+    }
+
+    location = /index.php {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param HTTP_PROXY &quot;&quot;;
+        fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+    }
+
+    location ~ \.php$ {
+        return 404;
+    }
+
+    location ~ /\. {
+        deny all;
+        return 404;
+    }
+}</code></pre>
+<p>Uji dan reload Nginx:</p>
+<pre><code>sudo nginx -t
+sudo systemctl reload nginx</code></pre>
+<h3 id="permission-runtime">Permission runtime</h3>
+<p>Source dapat dibaca PHP-FPM, tetapi hanya <code>storage/</code> yang boleh ditulis user web/worker:</p>
+<pre><code>sudo chown -R deploy:www-data /var/www/php-mvc-codekop
+sudo find /var/www/php-mvc-codekop -type d -exec chmod 750 {} \;
+sudo find /var/www/php-mvc-codekop -type f -exec chmod 640 {} \;
+sudo chown -R www-data:www-data /var/www/php-mvc-codekop/storage
+sudo find /var/www/php-mvc-codekop/storage -type d -exec chmod 750 {} \;
+sudo find /var/www/php-mvc-codekop/storage -type f -exec chmod 640 {} \;</code></pre>
+<p>Sesuaikan user/group dengan distro dan konfigurasi PHP-FPM. Jangan memberi permission write ke seluruh project.</p>
+<h2 id="struktur-project">Struktur project</h2>
+<ul><li><code>index.php</code>: front controller, security headers, dan bootstrap awal.</li><li><code>app/Config</code>: konfigurasi aplikasi, database, debug, dan routes.</li><li><code>app/Controllers</code>: controller aplikasi dan action publik.</li><li><code>app/Middleware</code>: middleware aplikasi.</li><li><code>app/Models</code>: model aplikasi.</li><li><code>app/Jobs</code>: job backend yang mengimplementasikan queue contract.</li><li><code>app/Views</code>: template PHP dan halaman error.</li><li><code>system/Core</code>: kernel MVC, router, request, response, session, dan security.</li><li><code>system/Queue</code>: contract, dispatcher, driver, dan worker manager.</li><li><code>system/console.php</code>: perintah CLI, termasuk <code>queue:work</code>.</li><li><code>assets</code>: asset UI lokal dan plugin development tanpa CDN.</li><li><code>documentation</code>: pusat reader HTML dan tutorial HTML.</li><li><code>storage</code>: session runtime dan data internal yang tidak boleh dipublikasi.</li><li><code>tests</code>: PHPUnit unit test dan smoke test akses HTTP.</li></ul>
+<h2 id="routing-web-dan-api">Routing web dan API</h2>
+<p><code>app/Config/Routes.php</code> hanya memanggil <code>app/Routes/web.php</code> dan <code>app/Routes/api.php</code>. Route web dan API dipisah per file modul agar mudah dirawat seperti pola Laravel.</p>
+<pre><code>// app/Routes/web.php
+use System\Route;
+
+Route::get(&#x27;/users/{id}&#x27;, &#x27;Users@show&#x27;)-&gt;name(&#x27;users.show&#x27;);
+Route::post(&#x27;/users&#x27;, &#x27;Users@store&#x27;);
+require_once ROOTPATH . &#x27;app/Routes/master.php&#x27;;
+
+// app/Routes/api.php
+Route::prefix(&#x27;api&#x27;)-&gt;group(static function (): void {
+    Route::get(&#x27;/health&#x27;, &#x27;Api@health&#x27;)-&gt;name(&#x27;api.health&#x27;);
+    Route::post(&#x27;/echo&#x27;, &#x27;Api@echo&#x27;)-&gt;name(&#x27;api.echo&#x27;);
+    require_once ROOTPATH . &#x27;app/Routes/api_master.php&#x27;;
+});</code></pre>
+<p>Method <code>get</code>, <code>post</code>, <code>put</code>, <code>patch</code>, <code>delete</code>, dan <code>options</code> tetap digunakan secara normal. Prefix <code>api</code> otomatis membentuk URI <code>/api/...</code> dan menandai route sebagai API. Method <code>apiGet()</code> lama tetap tersedia untuk kompatibilitas.</p>
+<p>Aksi yang sudah punya route hanya dapat dicapai lewat route-nya (beserta middleware); memanggil <code>/controller/method</code> langsung membalas 404, dan method HTTP yang tidak terdaftar membalas 405.</p>
+<p>Parameter, group, dan resource:</p>
+<pre><code>Route::group([&#x27;middleware&#x27; =&gt; [&#x27;csrf&#x27;]], static function (): void {
+    Route::post(&#x27;/users&#x27;, &#x27;Users@store&#x27;);
+});
+
+Route::resource(&#x27;/users&#x27;, &#x27;Users&#x27;);</code></pre>
+<p>Method yang tersedia: <code>get</code>, <code>head</code>, <code>post</code>, <code>put</code>, <code>patch</code>, <code>delete</code>, dan <code>options</code>, termasuk variasi API-nya.</p>
+<h2 id="controller-dan-model">Controller dan model</h2>
+<p>Controller dapat berupa class global lama atau class namespace PSR-4:</p>
+<pre><code>&lt;?php
+namespace App\Controllers;
+
+use System\Controller;
+
+final class Users extends Controller
+{
+    public function show(string $id): array
+    {
+        return [&#x27;id&#x27; =&gt; $id];
+    }
+}</code></pre>
+<p>Model dapat dipanggil dari controller menggunakan loader bawaan:</p>
+<pre><code>$users = $this-&gt;model(&#x27;Users&#x27;);
+$users = $this-&gt;model(&#x27;Admin\\Users&#x27;);</code></pre>
+<p>Framework ini mendukung model legacy berupa class global dan model PSR-4. Model legacy tetap dapat digunakan:</p>
+<pre><code>// app/Models/Test.php
+use System\\Models;
+
+class Test extends Models
+{
+    public function check(): string
+    {
+        return &#x27;test model&#x27;;
+    }
+}
+
+// app/Controllers/Home.php
+$test = $this-&gt;model(&#x27;Test&#x27;);
+$result = $test-&gt;check();</code></pre>
+<p>Untuk kode baru, gunakan namespace PSR-4. Model boleh berada di subfolder:</p>
+<pre><code>// app/Models/Reports/Sales.php
+namespace App\\Models\\Reports;
+
+use System\\Models;
+
+final class Sales extends Models
+{
+    public function total(): int
+    {
+        return (int) $this-&gt;db?-&gt;query(
+            &#x27;SELECT COUNT(*) FROM sales&#x27;
+        )-&gt;fetchColumn();
+    }
+}
+
+// controller
+$sales = $this-&gt;model(&#x27;Reports\\Sales&#x27;);
+$total = $sales-&gt;total();</code></pre>
+<p><code>system/run.php</code> mendaftarkan autoloader <code>App\\</code> dan Composer juga memetakan namespace tersebut ke <code>app/</code>. Loader controller mempertahankan fallback legacy, sedangkan model PSR-4 dapat langsung dipanggil dari subfolder. Query model tetap memakai PDO dan prepared statement untuk input dinamis.</p>
+<h2 id="database-dan-debugbar">Database dan DebugBar</h2>
+<p>Isi koneksi pada <code>app/Config/Database.php</code>. <code>System\\Database</code> menggunakan pool PDO per request, sehingga controller dan model menggunakan koneksi yang sama.</p>
+<p>Pada development dengan PHP 8.2+, <code>system/run.php</code> memasang DebugBar v3 dan collector PDO sebelum controller berjalan. Tab <code>Database</code> menampilkan query, durasi, parameter, dan jumlah statement. Asset DebugBar v3 dibaca dari <code>assets/plugins/php-debugbar/dist/</code> tanpa CDN dan tanpa jQuery. Pada production DebugBar mati; pada PHP di bawah 8.2 gunakan native diagnostics.</p>
+<pre><code>// app/Config/Database.php
+$dbconfig = [
+    &#x27;driver&#x27; =&gt; &#x27;mysql&#x27;,
+    &#x27;hostname&#x27; =&gt; &#x27;127.0.0.1&#x27;,
+    &#x27;port&#x27; =&gt; 3306,
+    &#x27;database&#x27; =&gt; &#x27;codekop&#x27;,
+    &#x27;username&#x27; =&gt; &#x27;codekop_app&#x27;,
+    &#x27;password&#x27; =&gt; getenv(&#x27;CODEKOP_DB_PASSWORD&#x27;) ?: &#x27;&#x27;,
+    &#x27;charset&#x27; =&gt; &#x27;utf8mb4&#x27;,
+];</code></pre>
+<p>Jangan menyalakan DebugBar di server publik karena query dan detail request bersifat diagnostik.</p>
+<h2 id="request-dan-response">Request dan response</h2>
+<ul><li><code>$this-&gt;request-&gt;route(&#x27;id&#x27;)</code>: mengambil parameter route.</li><li><code>$this-&gt;request-&gt;query(&#x27;q&#x27;)</code>: mengambil query string.</li><li><code>$this-&gt;request-&gt;json()</code>: membaca body JSON sebagai array.</li><li><code>Response::json($data)</code>: menghasilkan response JSON.</li><li><code>Response::redirect(&#x27;/&#x27;)</code>: menghasilkan redirect tervalidasi.</li><li><code>Request::routeParameters()</code>: mengambil seluruh parameter route.</li></ul>
+<h2 id="membuat-api-dengan-bantuan-ai">Membuat API dengan bantuan AI</h2>
+<p>API dibuat dari tiga bagian: route, controller, dan response JSON. Mulai dari endpoint kecil, uji dengan <code>curl</code>, lalu baru sambungkan model dan database.</p>
+<h3 id="1-tambahkan-route-api">1. Tambahkan route API</h3>
+<p>Di <code>app/Routes/api_master.php</code> atau file modul yang di-require dari <code>app/Routes/api.php</code>:</p>
+<pre><code>Route::get(&#x27;/products&#x27;, &#x27;Api@products&#x27;)-&gt;name(&#x27;api.products&#x27;);</code></pre>
+<h3 id="2-buat-action-controller">2. Buat action controller</h3>
+<p>Di <code>app/Controllers/Api.php</code>:</p>
+<pre><code>use System\\Response;
+
+public function products(): Response
+{
+    return Response::json([
+        &#x27;success&#x27; =&gt; true,
+        &#x27;data&#x27; =&gt; [
+            [&#x27;id&#x27; =&gt; 1, &#x27;name&#x27; =&gt; &#x27;Demo Product&#x27;],
+        ],
+    ]);
+}</code></pre>
+<p>Untuk request JSON gunakan <code>$this-&gt;request-&gt;json()</code>. Untuk query string gunakan <code>$this-&gt;request-&gt;query(&#x27;search&#x27;)</code>. Query database tetap harus menggunakan model dan prepared statement, bukan menggabungkan input langsung ke SQL.</p>
+<h3 id="3-uji-endpoint">3. Uji endpoint</h3>
+<pre><code>curl -i http://localhost/php-mvc-codekop/api/products
+curl -i -X POST http://localhost/php-mvc-codekop/api/echo \
+  -H &#x27;Content-Type: application/json&#x27; \
+  -d &#x27;{&quot;name&quot;:&quot;Demo&quot;}&#x27;</code></pre>
+<p>Response sukses sebaiknya konsisten, misalnya <code>success</code>, <code>data</code>, dan metadata pagination bila diperlukan. Error gunakan status HTTP yang benar dan struktur <code>error.code</code> serta <code>error.message</code>. Endpoint yang membutuhkan login dapat menggunakan middleware JWT:</p>
+<pre><code>Route::get(&#x27;/profile&#x27;, &#x27;Api@profile&#x27;)
+    -&gt;middleware(&#x27;jwt&#x27;);</code></pre>
+<h3 id="prompt-ai-siap-pakai">Prompt AI siap pakai</h3>
+<p>Gunakan prompt berikut saat meminta Codex, Claude, atau agent lain membuat API:</p>
+<pre><code>Baca AGENTS.md, README.md, documentation/tutorials/framework.html,
+app/Routes/web.php, app/Routes/api.php, app/Controllers/Api.php,
+system/Core/Request.php,
+system/Core/Response.php, system/Core/Controller.php, dan model yang relevan.
+
+Buat API JSON untuk resource &quot;products&quot; dengan endpoint:
+- GET /api/products: list dengan search, page, dan per_page
+- GET /api/products/{id}: detail
+- POST /api/products: create
+- PUT /api/products/{id}: update
+- DELETE /api/products/{id}: delete
+
+Aturan implementasi:
+- ikuti pola router dan controller project yang sudah ada;
+- gunakan Response::json() dan status HTTP yang tepat;
+- baca JSON melalui $this-&gt;request-&gt;json();
+- validasi semua input di server-side;
+- gunakan model namespace App\\Models\\Products atau pola model yang sudah ada;
+- gunakan prepared statements, whitelist kolom/order, dan pagination aman;
+- pasang JWT middleware untuk endpoint yang membutuhkan autentikasi;
+- jangan menaruh secret atau password di source code;
+- tambahkan test untuk sukses, input invalid, 404, 401/403, dan SQL injection;
+- jangan menambahkan CDN atau dependency baru tanpa alasan.
+
+Sebelum mengubah file, tampilkan rencana dan file yang akan diubah.
+Setelah selesai, jalankan PHPUnit, lint seluruh PHP, dan smoke test curl.
+Laporkan contoh request/response, status HTTP, risiko keamanan, dan hasil test.</code></pre>
+<p>Jangan langsung menerima hasil AI. Periksa route, authorization, query, escaping response, validasi, dan test secara manual sebelum endpoint dipakai.</p>
+<h2 id="konfigurasi">Konfigurasi</h2>
+<p>Konfigurasi utama ada di <code>app/Config/Config.php</code> dan disinkronkan ke <code>System\Config</code>:</p>
+<pre><code>$appConfig = [
+    &#x27;env&#x27; =&gt; &#x27;production&#x27;, // atau APP_ENV=development
+    &#x27;timezone&#x27; =&gt; &#x27;Asia/Jakarta&#x27;,
+    &#x27;session&#x27; =&gt; [
+        &#x27;name&#x27; =&gt; &#x27;codekop_session&#x27;,
+        &#x27;path&#x27; =&gt; ROOTPATH . &#x27;storage/sessions&#x27;,
+        &#x27;cookie_path&#x27; =&gt; &#x27;/&#x27;,
+        &#x27;idle_timeout&#x27; =&gt; 3 * 60 * 60,
+        &#x27;cleanup&#x27; =&gt; [
+            &#x27;enabled&#x27; =&gt; false,
+        ],
+    ],
+    &#x27;queue&#x27; =&gt; [
+        &#x27;driver&#x27; =&gt; &#x27;file&#x27;,
+        &#x27;default&#x27; =&gt; &#x27;default&#x27;,
+    ],
+];</code></pre>
+<p>Session memakai strict mode, cookie <code>HttpOnly</code>, dan <code>SameSite</code>. <code>idle_timeout</code> ditulis dalam detik dan dapat dipakai middleware aplikasi untuk aturan idle session. Cleanup file session bersifat opsional; ubah <code>session.cleanup.enabled</code> menjadi <code>true</code> untuk menjalankan cleanup stale session saat session dimulai. Detail driver queue dibahas di tutorial Backend.</p>
+<h2 id="tautan-project">Tautan project</h2>
+<ul><li>Source code: <a href="https://github.com/fauzan1892/php-mvc-codekop">github.com/fauzan1892/php-mvc-codekop</a></li><li>Retro-term UI: <a href="https://retro-term.codekopdev.my.id/">retro-term.codekopdev.my.id</a></li><li>Aturan agent: <a href="../../AGENTS.md"><code>AGENTS.md</code></a></li></ul>
+    </article>
+</main>
+<footer class="docs-shell docs-footer">
+    <div>Codekop PHP MVC · Dokumentasi HTML</div>
+    <div>Support by <a href="https://aiti-solutions.com/" target="_blank" rel="noopener noreferrer">AITI Solutions</a> · <a href="https://www.codekop.com/" target="_blank" rel="noopener noreferrer">Codekop</a></div>
+</footer>
+<script src="../vendor/codemirror/lib/codemirror.js" defer></script>
+<script src="../vendor/codemirror/mode/xml/xml.js" defer></script>
+<script src="../vendor/codemirror/mode/javascript/javascript.js" defer></script>
+<script src="../vendor/codemirror/mode/css/css.js" defer></script>
+<script src="../vendor/codemirror/mode/htmlmixed/htmlmixed.js" defer></script>
+<script src="../vendor/codemirror/mode/clike/clike.js" defer></script>
+<script src="../vendor/codemirror/mode/php/php.js" defer></script>
+<script src="../vendor/codemirror/mode/shell/shell.js" defer></script>
+<script src="../vendor/codemirror/mode/sql/sql.js" defer></script>
+<script src="../codemirror-init.js?v=2" defer></script>
+</body>
+</html>

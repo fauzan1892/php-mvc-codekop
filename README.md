@@ -198,10 +198,18 @@ Yang harus ditambahkan oleh aplikasi pemakai sesuai kebutuhan:
 
     documentation/
       index.html
-          Pusat dokumentasi dan reader Markdown berbasis JavaScript lokal.
+          Pusat dokumentasi HTML dengan stylesheet lokal.
+      docs.css
+          Style bersama untuk index dan halaman tutorial.
+      logo-codekop-white.png
+          Logo untuk halaman dokumentasi.
+      codemirror-init.js
+          Inisialisasi CodeMirror pada blok contoh kode.
       tutorials/
-          Empat materi Markdown: framework, backend, production aman, dan
+          Empat materi HTML: framework, backend, production aman, dan
           benchmark Docker (PHP-FPM, FrankenPHP, Swoole, JIT).
+      vendor/codemirror/
+          Library CodeMirror 5.65.20 lokal beserta lisensinya dan mode bahasa.
 
     storage/
       sessions/

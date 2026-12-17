@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="id" data-theme="dark" data-radius="flat">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Production Aman, Security, dan Testing — dokumentasi Codekop PHP MVC.">
+    <title>Production Aman, Security, dan Testing · Dokumentasi Codekop PHP MVC</title>
+    <link rel="icon" href="../logo-codekop-white.png">
+    <link rel="stylesheet" href="../../assets/retro-term/retro-term.min.css">
+    <link rel="stylesheet" href="../docs.css?v=2">
+    <link rel="stylesheet" href="../vendor/codemirror/lib/codemirror.css">
+</head>
+<body>
+<header class="docs-shell docs-nav">
+    <a class="docs-brand" href="../index.html">
+        <img src="../logo-codekop-white.png" alt="Codekop MVC">
+        <span>Codekop PHP MVC</span>
+    </a>
+    <nav class="docs-nav-actions" aria-label="Navigasi dokumentasi">
+        <a class="rt-btn rt-btn-secondary" href="../index.html">Semua materi</a>
+            <a class="rt-btn rt-btn-secondary" href="framework.html">Framework, routing &amp; mulai cepat</a>
+            <a class="rt-btn rt-btn-secondary" href="backend.html">Backend: queue, CRUD, RBAC</a>
+            <a class="rt-btn rt-btn-secondary" href="benchmark.html">Benchmark: PHP-FPM, FrankenPHP, Swoole, JIT</a>
+    </nav>
+</header>
+<main class="docs-shell docs-main">
+    <article class="docs-content">
+<h1 id="production-aman-security-dan-testing">Production Aman, Security, dan Testing</h1>
+<p>Gunakan tutorial ini sebelum deployment. Project tidak memakai folder <code>public/</code>, sehingga web server wajib membatasi source dan eksekusi PHP melalui konfigurasi yang sudah disediakan.</p>
+<h2 id="security-baseline">Security baseline</h2>
+<ul><li>Front controller memasang security headers dan CSP secara default.</li><li>Script inline memakai nonce; koneksi CSP dibatasi ke origin sendiri.</li><li>Gunakan <code>csrf_field()</code> atau header <code>X-CSRF-TOKEN</code> untuk mutation.</li><li>Gunakan prepared statement dan validasi identifier melalui CRUD.</li><li>Session memakai strict mode, cookie <code>HttpOnly</code>, dan <code>SameSite</code>.</li><li>Akses langsung ke <code>app/</code>, <code>system/</code>, <code>storage/</code>, <code>vendor/</code>, <code>tests/</code>, file konfigurasi, dan dotfile diblokir oleh Apache/Nginx.</li><li>Hanya <code>index.php</code> yang boleh dieksekusi sebagai PHP melalui web server.</li></ul>
+<p>Contoh route yang mengubah data:</p>
+<pre><code>Route::group([&#x27;middleware&#x27; =&gt; [&#x27;csrf&#x27;]], static function (): void {
+    Route::post(&#x27;/profile&#x27;, &#x27;Profile@update&#x27;);
+});</code></pre>
+<p>Jangan menaruh upload executable di <code>assets/</code> atau <code>storage/</code>. Permission write hanya untuk <code>storage/</code>; source, dependency, dan konfigurasi tetap read-only untuk user web bila memungkinkan.</p>
+<h2 id="1-checklist-sebelum-deploy">1. Checklist sebelum deploy</h2>
+<ul><li>Gunakan PHP 8.4 yang direkomendasikan dan Composer production install.</li><li>Ubah <code>env</code> menjadi <code>production</code>.</li><li>Jangan commit password, JWT secret, API key, atau file <code>.env</code>.</li><li>Gunakan database user non-root dengan privilege minimum.</li><li>Pastikan HTTPS, backup, log rotation, dan monitoring tersedia.</li></ul>
+<pre><code>composer install --no-dev --prefer-dist --optimize-autoloader
+php -r &#x27;echo PHP_VERSION, PHP_EOL;&#x27;
+composer validate --no-check-publish</code></pre>
+<h2 id="2-konfigurasi-aplikasi">2. Konfigurasi aplikasi</h2>
+<p>Production harus menyembunyikan detail exception dan mematikan DebugBar:</p>
+<pre><code>// app/Config/Config.php
+&#x27;env&#x27; =&gt; &#x27;production&#x27;,</code></pre>
+<p>Secret deployment diambil dari environment atau secret manager server. Jangan menaruh nilai secret langsung di repository:</p>
+<pre><code>&#x27;api&#x27; =&gt; [
+    &#x27;jwt_secret&#x27; =&gt; getenv(&#x27;CODEKOP_JWT_SECRET&#x27;) ?: &#x27;&#x27;,
+],</code></pre>
+<p>Secret kosong harus dianggap konfigurasi invalid untuk endpoint JWT. Pastikan environment tersedia sebelum service menerima traffic.</p>
+<h2 id="3-permission-filesystem">3. Permission filesystem</h2>
+<p>Source harus dapat dibaca PHP-FPM, tetapi hanya <code>storage/</code> yang boleh ditulis oleh user web/worker.</p>
+<pre><code>sudo chown -R deploy:www-data /var/www/php-mvc-codekop
+sudo find /var/www/php-mvc-codekop -type d -exec chmod 750 {} \;
+sudo find /var/www/php-mvc-codekop -type f -exec chmod 640 {} \;
+sudo find /var/www/php-mvc-codekop/storage -type d -exec chmod 750 {} \;
+sudo find /var/www/php-mvc-codekop/storage -type f -exec chmod 640 {} \;</code></pre>
+<p>Sesuaikan user/group dengan distro dan konfigurasi PHP-FPM Anda.</p>
+<h2 id="4-apache2">4. Apache2</h2>
+<p>Gunakan <a href="../../apache2.conf.example"><code>apache2.conf.example</code></a>. <code>AllowOverride All</code> wajib aktif agar <code>.htaccess</code> membaca deny rule dan rewrite.</p>
+<pre><code>sudo a2enmod rewrite headers
+sudo a2ensite codekop.conf
+sudo apachectl configtest
+sudo systemctl reload apache2</code></pre>
+<p><code>.htaccess</code> memblokir <code>app</code>, <code>system</code>, <code>storage</code>, <code>vendor</code>, dan <code>tests</code>. Hanya <code>index.php</code> yang boleh dieksekusi.</p>
+<h2 id="5-nginx--php-fpm">5. Nginx + PHP-FPM</h2>
+<p>Gunakan <a href="../../nginx.conf.example"><code>nginx.conf.example</code></a>. Location exact hanya meneruskan <code>/index.php</code>; URL PHP lain menghasilkan <code>404</code>.</p>
+<pre><code>sudo nginx -t
+sudo systemctl reload nginx</code></pre>
+<p>Jangan menambahkan blok generik <code>location ~ \.php$</code> yang meneruskan semua file PHP ke PHP-FPM.</p>
+<h2 id="6-queue-worker">6. Queue worker</h2>
+<p>Worker dijalankan sebagai service CLI, bukan melalui request web. Untuk file driver, worker harus memiliki akses tulis ke storage queue.</p>
+<pre><code>php system/console.php queue:work --sleep=3</code></pre>
+<p>Contoh service systemd:</p>
+<pre><code>[Unit]
+Description=Codekop Queue Worker
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/var/www/php-mvc-codekop
+ExecStart=/usr/bin/php system/console.php queue:work --sleep=3
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target</code></pre>
+<p>Jika memakai banyak worker atau beberapa server, pertimbangkan driver database dan pantau failed jobs serta kapasitas queue.</p>
+<h2 id="7-verifikasi-release">7. Verifikasi release</h2>
+<pre><code>composer validate --no-check-publish
+composer test
+find . -path &#x27;./vendor&#x27; -prune -o -name &#x27;*.php&#x27; -print0 | xargs -0 -n1 php -l
+BASE_URL=https://app.example.com bash tests/Security/security_smoke.sh</code></pre>
+<p>Smoke test harus melalui Apache/Nginx aktif. <code>php -S</code> tidak membaca <code>.htaccess</code> dan tidak mewakili konfigurasi production.</p>
+<h2 id="8-phpunit-dan-security-smoke-test">8. PHPUnit dan security smoke test</h2>
+<p>PHPUnit dipakai untuk unit/feature test, sedangkan smoke test HTTP memverifikasi aturan akses server (<code>.htaccess</code>, <code>nginx.conf.example</code>, dan <code>apache2.conf.example</code>).</p>
+<pre><code>composer install
+composer test
+BASE_URL=https://app.example.com bash tests/Security/security_smoke.sh</code></pre>
+<p>Smoke test harus mengecek bahwa path sensitif (<code>app/</code>, <code>system/</code>, <code>storage/</code>, <code>vendor/</code>, <code>.env</code>, <code>composer.json</code>, dan lainnya) mengembalikan <code>403</code>/<code>404</code>, sedangkan <code>index.php</code> tetap dapat diakses. Script mengeluarkan <code>PASS</code>/<code>FAIL</code> dan exit code non-zero bila ada kegagalan.</p>
+<p>Test baru mengikuti namespace dan path, misalnya <code>tests/Unit/Queue/QueueManagerTest.php</code> memakai namespace <code>Tests\Unit\Queue</code>. Gunakan <code>sys_get_temp_dir()</code> untuk fixture agar test tidak menulis ke <code>storage/</code> project; bersihkan fixture di <code>tearDown()</code>.</p>
+<p>Lint seluruh PHP:</p>
+<pre><code>find . -path &#x27;./vendor&#x27; -prune -o -name &#x27;*.php&#x27; -print0 | xargs -0 -n1 php -l</code></pre>
+<p>Sebelum PR atau deploy, jalankan <code>composer validate --no-check-publish</code>, <code>composer test</code>, lint, security smoke test melalui web server aktif, dan review <code>git diff</code>.</p>
+<h2 id="9-operasional">9. Operasional</h2>
+<ul><li>Rotasi dan simpan log secara aman; jangan menampilkan stack trace ke client.</li><li>Backup database, konfigurasi deployment, dan storage yang diperlukan.</li><li>Pantau HTTP 5xx, error log, failed jobs, queue depth, CPU, memory, dan disk.</li><li>Review dependency Composer dan patch keamanan secara berkala.</li><li>Uji restore backup, bukan hanya membuat backup.</li></ul>
+    </article>
+</main>
+<footer class="docs-shell docs-footer">
+    <div>Codekop PHP MVC · Dokumentasi HTML</div>
+    <div>Support by <a href="https://aiti-solutions.com/" target="_blank" rel="noopener noreferrer">AITI Solutions</a> · <a href="https://www.codekop.com/" target="_blank" rel="noopener noreferrer">Codekop</a></div>
+</footer>
+<script src="../vendor/codemirror/lib/codemirror.js" defer></script>
+<script src="../vendor/codemirror/mode/xml/xml.js" defer></script>
+<script src="../vendor/codemirror/mode/javascript/javascript.js" defer></script>
+<script src="../vendor/codemirror/mode/css/css.js" defer></script>
+<script src="../vendor/codemirror/mode/htmlmixed/htmlmixed.js" defer></script>
+<script src="../vendor/codemirror/mode/clike/clike.js" defer></script>
+<script src="../vendor/codemirror/mode/php/php.js" defer></script>
+<script src="../vendor/codemirror/mode/shell/shell.js" defer></script>
+<script src="../vendor/codemirror/mode/sql/sql.js" defer></script>
+<script src="../codemirror-init.js?v=2" defer></script>
+</body>
+</html>
