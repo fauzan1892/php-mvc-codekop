@@ -3,6 +3,7 @@
 !/storage/sessions/.gitkeep
 .DS_Store
 *.log
+.agents
 .phpunit.cache/
 .php-cs-fixer.cache
 /storage/.php-cs-fixer.cache
